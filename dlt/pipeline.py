@@ -208,7 +208,7 @@ def silver_weather():
 
 @dlt.table(
     name="gold_category_summary",
-    comment="Product metrics aggregated by category — used for SQL dashboards"
+    comment="Product catalogue metrics aggregated by category — not sales revenue"
 )
 def gold_category_summary():
     return (
@@ -219,7 +219,7 @@ def gold_category_summary():
                 spark_round(avg("price"), 2).alias("avg_price_usd"),
                 spark_round(avg("rating"), 2).alias("avg_rating"),
                 spark_sum("review_count").alias("total_reviews"),
-                spark_round(spark_sum("price"), 2).alias("total_inventory_value")
+                spark_round(spark_sum("price"), 2).alias("total_listed_price")
             )
             .withColumn("price_segment",
                 when(col("avg_price_usd") > 200, "Premium")
@@ -265,7 +265,7 @@ def gold_order_product_enriched():
 
 @dlt.table(
     name="gold_demand_features",
-    comment="Feature table for ML demand forecasting model — consumed by MLflow pipeline"
+    comment="Product review-interest proxy features; not measured sales demand"
 )
 def gold_demand_features():
     """
@@ -273,7 +273,6 @@ def gold_demand_features():
     As a Data Engineer, this feature table is your primary ML contribution.
     """
     products = dlt.read("silver_products")
-    weather  = dlt.read("silver_weather")
 
     features = (
         products
@@ -282,7 +281,7 @@ def gold_demand_features():
                 count("product_id").alias("product_count"),
                 spark_round(avg("price"), 2).alias("avg_price"),
                 spark_round(avg("rating"), 2).alias("avg_rating"),
-                spark_sum("review_count").alias("demand_proxy")  # reviews ≈ demand signal
+                spark_sum("review_count").alias("review_count_proxy")
             )
             .withColumn("season_month", month(current_timestamp()))
             .withColumn("season_encoded",
