@@ -15,7 +15,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 logger = logging.getLogger(__name__)
 
 BASE_URL = "https://fakestoreapi.com"
-OUTPUT_DIR = "./data/bronze/products"  # Replace with /mnt/datalake/bronze/products on Databricks
+OUTPUT_DIR = os.getenv("BRONZE_PRODUCTS_PATH", "./data/bronze/products")
 
 
 def fetch_with_retry(url: str, max_retries: int = 3, timeout: int = 10) -> dict:
@@ -111,5 +111,3 @@ if __name__ == "__main__":
     result = ingest_products()
     print(json.dumps(result, indent=2))
 
-    result2 = ingest_products_by_category()
-    print(json.dumps(result2, indent=2))
