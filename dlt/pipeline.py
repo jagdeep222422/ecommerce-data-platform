@@ -185,7 +185,6 @@ def gold_demand_features():
             .otherwise(lit(3)),
         )
     )
-    max_reviews = features.select(spark_sum(lit(0)).alias("unused")).first()
     # Normalize review counts within the resulting category table.
     from pyspark.sql.window import Window
     window = Window.partitionBy()
