@@ -50,9 +50,17 @@ def run_basic_checks(df: pd.DataFrame, table_name: str = "silver_products") -> D
             "detail": f"{invalid_count} missing, non-numeric or non-positive prices",
         })
 
+    if "title" in df.columns:
+        empty_count = int(df["title"].astype("string").str.strip().eq("").fillna(False).sum())
+        checks.append({
+            "check": "non_empty_title",
+            "passed": empty_count == 0,
+            "detail": f"{empty_count} empty titles",
+        })
+
     if "rating" in df.columns:
         ratings = pd.to_numeric(df["rating"], errors="coerce")
-        invalid_count = int((ratings.notna() & ~ratings.between(0, 5)).sum())
+        invalid_count = int((df["rating"].notna() & ratings.isna()).sum() + (ratings.notna() & ~ratings.between(0, 5)).sum())
         checks.append({
             "check": "rating_between_0_and_5",
             "passed": invalid_count == 0,
@@ -61,7 +69,7 @@ def run_basic_checks(df: pd.DataFrame, table_name: str = "silver_products") -> D
 
     if "review_count" in df.columns:
         reviews = pd.to_numeric(df["review_count"], errors="coerce")
-        invalid_count = int((reviews.notna() & (reviews < 0)).sum())
+        invalid_count = int((df["review_count"].notna() & reviews.isna()).sum() + (reviews.notna() & (reviews < 0)).sum())
         checks.append({
             "check": "non_negative_review_count",
             "passed": invalid_count == 0,
