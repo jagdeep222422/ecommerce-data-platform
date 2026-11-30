@@ -97,8 +97,9 @@ def ingest_products_by_category() -> dict:
     # Save enriched category data
     run_date = datetime.now().strftime("%Y-%m-%d")
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    os.makedirs(f"{OUTPUT_DIR}/{run_date}", exist_ok=True)
-    output_path = f"{OUTPUT_DIR}/{run_date}/products_by_category_{timestamp}.json"
+    category_dir = f"{OUTPUT_DIR}_by_category"
+    os.makedirs(f"{category_dir}/{run_date}", exist_ok=True)
+    output_path = f"{category_dir}/{run_date}/products_by_category_{timestamp}.json"
 
     with open(output_path, "w") as f:
         json.dump(all_data, f, indent=2)
