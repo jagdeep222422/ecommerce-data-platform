@@ -31,5 +31,8 @@ jobs:
       - name: Compile project modules
         run: python -m compileall -q ingestion quality ml tests run_demo.py dlt/pipeline.py notebooks/community_edition_pipeline.py
 
+      - name: Validate Databricks bundle YAML
+        run: python -c "import yaml; yaml.safe_load(open('databricks.yml', encoding='utf-8'))"
+
       - name: Run unit tests
         run: pytest -q --disable-warnings --maxfail=1
