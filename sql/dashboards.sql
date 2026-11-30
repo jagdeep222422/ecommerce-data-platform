@@ -17,9 +17,9 @@ SELECT
     avg_price_usd,
     avg_rating,
     total_reviews,
-    total_inventory_value,
+    total_listed_price,
     price_segment,
-    RANK() OVER (ORDER BY total_inventory_value DESC) AS revenue_rank
+    RANK() OVER (ORDER BY total_inventory_value DESC) AS listed_price_rank
 FROM gold_category_summary
 ORDER BY total_inventory_value DESC;
 
@@ -86,7 +86,7 @@ LIMIT 20;
 
 
 -- ────────────────────────────────────────────────────────────
--- DASHBOARD 5: Category Demand Score (ML feature preview)
+-- DASHBOARD 5: Category Review Count Interest Proxy (not sales demand)
 -- Chart type: Horizontal bar chart
 -- ────────────────────────────────────────────────────────────
 SELECT
@@ -94,8 +94,8 @@ SELECT
     product_count,
     avg_price,
     avg_rating,
-    demand_proxy                                                          AS total_reviews,
-    ROUND(demand_proxy / MAX(demand_proxy) OVER (), 4)                    AS demand_score,
+    review_count_proxy                                                          AS total_reviews,
+    ROUND(demand_proxy / MAX(demand_proxy) OVER (), 4)                    AS review_interest_score,
     CASE
         WHEN demand_proxy / MAX(demand_proxy) OVER () >= 0.7 THEN '🔥 High Demand'
         WHEN demand_proxy / MAX(demand_proxy) OVER () >= 0.4 THEN '📈 Medium Demand'
