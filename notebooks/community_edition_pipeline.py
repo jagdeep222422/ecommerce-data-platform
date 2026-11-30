@@ -42,6 +42,14 @@ def get_json(url):
 run_timestamp = datetime.now(timezone.utc).isoformat()
 products = get_json("https://fakestoreapi.com/products")
 carts = get_json("https://fakestoreapi.com/carts")
+users_raw = get_json("https://fakestoreapi.com/users")
+users = [{
+    "user_id": user.get("id"),
+    "username": user.get("username"),
+    "city": user.get("address", {}).get("city"),
+    "state": user.get("address", {}).get("state"),
+    "zipcode": user.get("address", {}).get("zipcode"),
+} for user in users_raw]
 
 for product in products:
     product["_ingestion_timestamp"] = run_timestamp
