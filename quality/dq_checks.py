@@ -5,6 +5,7 @@ On Databricks, pass a pandas DataFrame created from the Silver Delta table.
 """
 import json
 import logging
+import os
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Dict
@@ -117,8 +118,9 @@ def save_dq_results(results: Dict[str, Any], output_path: str = "data/dq_log.jso
     return str(path)
 
 
-def load_latest_products(path: str = "data/bronze/products") -> pd.DataFrame:
+def load_latest_products(path: str = None) -> pd.DataFrame:
     """Load the newest product JSON file and flatten FakeStore's nested rating."""
+    path = path or os.getenv("BRONZE_PRODUCTS_PATH", "data/bronze/products")
     files = sorted(Path(path).glob("*/*.json"), key=lambda item: item.stat().st_mtime)
     if not files:
         raise FileNotFoundError(f"No product JSON files found under {path}. Run ingestion first.")
