@@ -52,6 +52,7 @@ def bronze_products():
         spark.readStream
             .format("cloudFiles")
             .option("cloudFiles.format", "json")
+            .option("multiLine", "true")
             .option("cloudFiles.inferColumnTypes", "true")
             .option("cloudFiles.schemaEvolutionMode", "addNewColumns")
             .load(INPUT_PATH_PRODUCTS)
