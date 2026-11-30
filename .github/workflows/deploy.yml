@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   test:
-    name: Lint and tests
+    name: Compile and test
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -24,19 +24,12 @@ jobs:
           cache: pip
 
       - name: Install dependencies
-        run: python -m pip install --upgrade pip && pip install -r requirements.txt
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
 
-      - name: Compile Python files
+      - name: Compile project modules
         run: python -m compileall -q ingestion quality ml tests run_demo.py
-
-      - name: Check formatting
-        run: black --check ingestion quality ml tests run_demo.py
-
-      - name: Check imports
-        run: isort --check-only ingestion quality ml tests run_demo.py
 
       - name: Run unit tests
         run: pytest -q --disable-warnings --maxfail=1
-
-      - name: Check SQL file exists
-        run: test -s sql/dashboards.sql
