@@ -73,11 +73,13 @@ def build_features_pandas(
         features["avg_humidity_pct"] = pd.to_numeric(
             weather_df["humidity_pct"], errors="coerce"
         ).mean()
+        features["weather_data_available"] = True
     else:
         features["avg_temperature_c"] = 0.0
         features["avg_humidity_pct"] = 0.0
+        features["weather_data_available"] = False
 
-    features["feature_created_at"] = datetime.now().astimezone().isoformat()
+    features["feature_created_at" = datetime.now().astimezone().isoformat()
     features["feature_version"] = "v1.1"
     numeric_columns = [
         "avg_price", "max_price", "min_price", "avg_rating",
