@@ -19,9 +19,9 @@ SELECT
     total_reviews,
     total_listed_price,
     price_segment,
-    RANK() OVER (ORDER BY total_inventory_value DESC) AS listed_price_rank
+    RANK() OVER (ORDER BY total_listed_price DESC) AS listed_price_rank
 FROM gold_category_summary
-ORDER BY total_inventory_value DESC;
+ORDER BY total_listed_price DESC;
 
 
 -- ────────────────────────────────────────────────────────────
@@ -95,38 +95,21 @@ SELECT
     avg_price,
     avg_rating,
     review_count_proxy                                                          AS total_reviews,
-    ROUND(demand_proxy / MAX(demand_proxy) OVER (), 4)                    AS review_interest_score,
+    ROUND(review_count_proxy / NULLIF(MAX(review_count_proxy) OVER (), 0), 4)                    AS review_interest_score,
     CASE
-        WHEN demand_proxy / MAX(demand_proxy) OVER () >= 0.7 THEN '🔥 High Demand'
-        WHEN demand_proxy / MAX(demand_proxy) OVER () >= 0.4 THEN '📈 Medium Demand'
+        WHEN review_count_proxy / NULLIF(MAX(review_count_proxy) OVER (), 0) >= 0.7 THEN '🔥 High Demand'
+        WHEN review_count_proxy / NULLIF(MAX(review_count_proxy) OVER (), 0) >= 0.4 THEN '📈 Medium Demand'
         ELSE '📉 Low Demand'
     END                                                                   AS demand_tier
 FROM gold_demand_features
-ORDER BY demand_score DESC;
+ORDER BY review_interest_score DESC;
 
 
 -- ────────────────────────────────────────────────────────────
--- DASHBOARD 6: Data Quality Monitoring (Pipeline Health)
--- Chart type: Line chart (success_percent over time)
--- ────────────────────────────────────────────────────────────
--- Note: dq_monitoring_log is written by quality/dq_checks.py
-SELECT
-    run_date,
-    table_name,
-    total_checks,
-    passed_checks,
-    failed_checks,
-    success_percent,
-    CASE
-        WHEN success_percent >= 95 THEN '🟢 Healthy'
-        WHEN success_percent >= 80 THEN '🟡 Warning'
-        ELSE '🔴 Critical'
-    END AS pipeline_health
-FROM dq_monitoring_log
-ORDER BY run_date DESC;
+-- Local quality results are stored in data/dq_log.json. A Delta monitoring table
+-- is not created by the local pipeline, so no SQL monitoring query is provided.
 
 
--- ────────────────────────────────────────────────────────────
 -- DASHBOARD 7: Products Never Ordered (Inventory Alert)
 -- Chart type: Table (business insight)
 -- ────────────────────────────────────────────────────────────
