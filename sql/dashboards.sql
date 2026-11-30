@@ -9,7 +9,7 @@
 
 -- ────────────────────────────────────────────────────────────
 -- DASHBOARD 1: Category Performance Overview
--- Chart type: Bar chart (category vs estimated_revenue)
+-- Chart type: Bar chart (category vs total listed price)
 -- ────────────────────────────────────────────────────────────
 SELECT
     category,
@@ -76,12 +76,12 @@ SELECT
     COUNT(DISTINCT o.cart_id)                 AS total_orders,
     COUNT(o.product_id)                       AS total_items_ordered,
     SUM(o.quantity)                           AS total_quantity,
-    ROUND(SUM(p.price * o.quantity), 2)       AS total_spend_usd
+    ROUND(SUM(p.price * o.quantity), 2)       AS sample_cart_line_value
 FROM silver_orders o
 LEFT JOIN silver_users   u ON o.user_id    = u.user_id
 LEFT JOIN silver_products p ON o.product_id = p.product_id
 GROUP BY o.user_id, u.city
-ORDER BY total_spend_usd DESC
+ORDER BY sample_cart_line_value DESC
 LIMIT 20;
 
 
@@ -99,7 +99,7 @@ SELECT
     CASE
         WHEN review_count_proxy / NULLIF(MAX(review_count_proxy) OVER (), 0) >= 0.7 THEN '🔥 High Demand'
         WHEN review_count_proxy / NULLIF(MAX(review_count_proxy) OVER (), 0) >= 0.4 THEN '📈 Medium Demand'
-        ELSE '📉 Low Demand'
+        ELSE 'Low review interest'
     END                                                                   AS demand_tier
 FROM gold_demand_features
 ORDER BY review_interest_score DESC;
