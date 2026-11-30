@@ -26,6 +26,7 @@ SILVER_ORDERS = f"{BASE_PATH}/silver/orders"
 SILVER_USERS = f"{BASE_PATH}/silver/users"
 GOLD_CATEGORY = f"{BASE_PATH}/gold/category_summary"
 GOLD_ORDER_LINES = f"{BASE_PATH}/gold/order_product_enriched"
+GOLD_DEMAND_FEATURES = f"{BASE_PATH}/gold/demand_features"
 
 # COMMAND ----------
 # MAGIC %md
@@ -162,8 +163,8 @@ gold_category = (
     silver_products
     .groupBy("category")
     .agg(
-        F.count("product_id").alias("product_count"),
-        F.round(F.avg("price"), 2).alias("avg_price"),
+        F.count("product_id").alias("total_products"),
+        F.round(F.avg("price"), 2).alias("avg_price_usd"),
         F.round(F.avg("rating"), 2).alias("avg_rating"),
         F.sum("review_count").alias("total_reviews"),
         F.round(F.sum("price"), 2).alias("total_listed_price"),
@@ -174,6 +175,12 @@ gold_category = (
         F.round(
             F.col("total_reviews") / F.max("total_reviews").over(window_all), 4
         )).otherwise(F.lit(0.0))
+    )
+    .withColumn(
+        "price_segment",
+        F.when(F.col("avg_price_usd") > 200, "Premium")
+        .when(F.col("avg_price_usd") > 50, "Mid-Range")
+        .otherwise("Budget"),
     )
 )
 
@@ -188,23 +195,64 @@ display(gold_category.orderBy(F.desc("total_listed_price")))
 gold_order_lines = (
     silver_orders.alias("o")
     .join(silver_products.alias("p"), on="product_id", how="left")
+    .join(silver_users.alias("u"), F.col("o.user_id") == F.col("u.user_id"), "left")
     .select(
-        "cart_id", "user_id", "order_date", "product_id",
+        "cart_id", "user_id", F.col("u.city").alias("customer_city"),
+        "order_date", "product_id",
         F.col("p.title").alias("product_name"),
         F.col("p.category"),
         F.col("p.price").alias("unit_price"),
         "quantity",
         F.round(F.col("p.price") * F.col("quantity"), 2).alias("sample_cart_line_value"),
+        F.current_timestamp().alias("updated_at"),
     )
 )
 
 gold_order_lines.write.format("delta").mode("overwrite").save(GOLD_ORDER_LINES)
+
+# COMMAND ----------
+# MAGIC %md
+# MAGIC ## 5. Gold: category-level review-interest features
+# COMMAND ----------
+gold_demand_features = (
+    silver_products
+    .groupBy("category")
+    .agg(
+        F.count("product_id").alias("product_count"),
+        F.round(F.avg("price"), 2).alias("avg_price"),
+        F.round(F.avg("rating"), 2).alias("avg_rating"),
+        F.sum("review_count").alias("review_count_proxy"),
+    )
+)
+gold_demand_features = (
+    gold_demand_features
+    .withColumn(
+        "review_interest_score",
+        F.when(
+            F.sum("review_count_proxy").over(window_all) > 0,
+            F.round(
+                F.col("review_count_proxy")
+                / F.sum("review_count_proxy").over(window_all),
+                4,
+            ),
+        ).otherwise(F.lit(0.0)),
+    )
+    .withColumn("season_month", F.month(F.current_timestamp()))
+    .withColumn("updated_at", F.current_timestamp())
+)
+gold_demand_features.write.format("delta").mode("overwrite").save(GOLD_DEMAND_FEATURES)
+spark.sql(
+    f"CREATE TABLE IF NOT EXISTS gold_demand_features USING DELTA LOCATION '{GOLD_DEMAND_FEATURES}'"
+)
+display(gold_demand_features.orderBy(F.desc("review_interest_score")))
+
+
 spark.sql(f"CREATE TABLE IF NOT EXISTS gold_order_product_enriched USING DELTA LOCATION '{GOLD_ORDER_LINES}'")
 display(gold_order_lines.limit(20))
 
 # COMMAND ----------
 # MAGIC %md
-# MAGIC ## 5. Basic validation and SQL
+# MAGIC ## 6. Basic validation and SQL
 # COMMAND ----------
 product_count = silver_products.count()
 duplicate_count = (
@@ -227,7 +275,7 @@ if quality_summary["status"] != "PASS":
 
 # COMMAND ----------
 # MAGIC %sql
-# MAGIC SELECT category, product_count, avg_price, avg_rating,
-# MAGIC        total_reviews, total_listed_price, review_interest_score
+# MAGIC SELECT category, total_products, avg_price_usd, avg_rating,
+# MAGIC        total_reviews, total_listed_price, price_segment
 # MAGIC FROM gold_category_summary
 # MAGIC ORDER BY total_listed_price DESC
