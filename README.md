@@ -51,7 +51,7 @@ pip install -r requirements.txt
 python run_demo.py
 ```
 
-The demo requires internet access for FakeStore API. Weather is optional. Without an API key, the weather stage reports that it was skipped; it does not generate fake weather records.
+The demo requires internet access for FakeStore API. Weather is optional. Without an API key, the weather stage reports that it was skipped; it does not generate fake weather records. The scripts accept `BRONZE_PRODUCTS_PATH`, `BRONZE_ORDERS_PATH`, and `BRONZE_USERS_PATH` so you can direct their output to a mounted storage location when one is available.
 
 Run tests:
 
@@ -80,7 +80,11 @@ python ml/demand_forecast.py
 mlflow ui
 ```
 
-## Databricks examples
+## Databricks Community Edition notebook
+
+Open `notebooks/community_edition_pipeline.py` as a Databricks notebook and run all cells. It fetches sample products, carts and users, creates Silver Delta tables, and builds category and cart-line Gold tables. It uses DBFS paths and public sample data; workspace policies may restrict DBFS access. The cart line values are illustrative sample values, not verified sales.
+
+## Databricks DLT bundle
 
 `dlt/pipeline.py`, `notebooks/`, `databricks.yml` and `sql/dashboards.sql` are Databricks examples. The bundle defines a Unity Catalog DLT pipeline using serverless compute. Serverless pipelines require Unity Catalog, the Advanced pipeline edition and a serverless-enabled workspace/region. If your workspace does not meet those requirements, change the pipeline compute settings and configure a supported classic cluster before deployment. The bundle does not create an ADLS mount or upload local data. Configure the three Bronze paths in `databricks.yml` to point to folders accessible to your workspace, and make sure those folders contain the product, order-line and user JSON files before starting the pipeline. The Community Edition notebook is a separate, self-contained sample workflow.
 
