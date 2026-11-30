@@ -1,6 +1,6 @@
 -- ============================================================
 -- Databricks SQL Dashboard Queries
--- E-Commerce Analytics & Demand Forecasting Platform
+-- E-Commerce Sample Data Analytics
 -- ============================================================
 -- Run these queries in Databricks SQL Editor
 -- Connect to SQL Warehouse, then create dashboard visualizations
