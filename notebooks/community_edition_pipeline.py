@@ -198,13 +198,14 @@ gold_order_lines = (
     .join(silver_products.alias("p"), on="product_id", how="left")
     .join(silver_users.alias("u"), F.col("o.user_id") == F.col("u.user_id"), "left")
     .select(
-        "cart_id", "user_id", F.col("u.city").alias("customer_city"),
-        "order_date", "product_id",
+        F.col("o.cart_id"), F.col("o.user_id"),
+        F.col("u.city").alias("customer_city"),
+        F.col("o.order_date"), F.col("o.product_id"),
         F.col("p.title").alias("product_name"),
         F.col("p.category"),
         F.col("p.price").alias("unit_price"),
-        "quantity",
-        F.round(F.col("p.price") * F.col("quantity"), 2).alias("sample_cart_line_value"),
+        F.col("o.quantity"),
+        F.round(F.col("p.price") * F.col("o.quantity"), 2).alias("sample_cart_line_value"),
         F.current_timestamp().alias("updated_at"),
     )
 )
