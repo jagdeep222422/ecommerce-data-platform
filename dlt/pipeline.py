@@ -1,295 +1,206 @@
+"""Databricks Delta Live Tables pipeline for FakeStore sample data.
+
+Ingestion scripts land JSON arrays in the configured Bronze paths. This pipeline
+cleans the product, cart-line and user datasets, then creates catalogue and
+sample-cart analytics. Cart values are not verified business sales.
 """
-Delta Live Tables Pipeline: Bronze → Silver → Gold
-====================================================
-This file defines the full DLT pipeline for the E-Commerce Analytics Platform.
-
-Layers:
-  🥉 Bronze  — Raw ingested data (schema inferred, minimal transformation)
-  🥈 Silver  — Cleaned, typed, deduplicated, quality-validated data
-  🥇 Gold    — Business-ready aggregations for SQL dashboards and ML features
-
-How to use on Databricks:
-  1. Upload this file to your Databricks workspace
-  2. Create a Delta Live Tables pipeline pointing to this notebook
-  3. Set the storage location to your ADLS/S3/DBFS path
-  4. Run the pipeline
-
-Docs: https://docs.databricks.com/delta-live-tables/index.html
-"""
-
 import dlt
 from pyspark.sql.functions import (
-    col, current_timestamp, to_timestamp, round as spark_round,
-    avg, count, sum as spark_sum, when, month, lit
+    avg, col, count, current_timestamp, lit, month, round as spark_round,
+    sum as spark_sum, to_timestamp, when,
 )
-from pyspark.sql.types import IntegerType, DoubleType, StringType
+from pyspark.sql.types import DoubleType, IntegerType, StringType
 
-# ─────────────────────────────────────────────────────────────────────────────
-# CONFIGURATION
-# Update INPUT_PATH to your actual Bronze data location
-# ─────────────────────────────────────────────────────────────────────────────
-INPUT_PATH_PRODUCTS = "/mnt/datalake/bronze/products/"   # or dbfs:/bronze/products/
-INPUT_PATH_ORDERS   = "/mnt/datalake/bronze/orders/"
-INPUT_PATH_USERS    = "/mnt/datalake/bronze/users/"
-INPUT_PATH_WEATHER  = "/mnt/datalake/bronze/weather/"
-
-
-# =============================================================================
-# 🥉 BRONZE LAYER — Raw ingestion using Auto Loader
-# =============================================================================
-
-@dlt.table(
-    name="bronze_products",
-    comment="Raw product data ingested from FakeStore API via Auto Loader",
-    table_properties={"quality": "bronze", "pipelines.reset.allowed": "true"}
+INPUT_PATH_PRODUCTS = spark.conf.get(
+    "ecommerce.bronze.products", "/mnt/datalake/bronze/products/"
 )
+INPUT_PATH_ORDERS = spark.conf.get(
+    "ecommerce.bronze.orders", "/mnt/datalake/bronze/orders/"
+)
+INPUT_PATH_USERS = spark.conf.get(
+    "ecommerce.bronze.users", "/mnt/datalake/bronze/users/"
+)
+
+
+def _read_bronze(path):
+    """Read multiline JSON array files incrementally with Auto Loader."""
+    return (
+        spark.readStream.format("cloudFiles")
+        .option("cloudFiles.format", "json")
+        .option("multiLine", "true")
+        .option("cloudFiles.inferColumnTypes", "true")
+        .option("cloudFiles.schemaEvolutionMode", "addNewColumns")
+        .load(path)
+        .withColumn("_load_timestamp", current_timestamp())
+    )
+
+
+@dlt.table(name="bronze_products", comment="Raw FakeStore product catalogue records")
 def bronze_products():
-    """
-    Auto Loader reads new JSON files incrementally.
-    cloudFiles.inferColumnTypes handles schema evolution automatically.
-    """
-    return (
-        spark.readStream
-            .format("cloudFiles")
-            .option("cloudFiles.format", "json")
-            .option("multiLine", "true")
-            .option("cloudFiles.inferColumnTypes", "true")
-            .option("cloudFiles.schemaEvolutionMode", "addNewColumns")
-            .load(INPUT_PATH_PRODUCTS)
-            .withColumn("_load_timestamp", current_timestamp())
-    )
+    return _read_bronze(INPUT_PATH_PRODUCTS)
 
 
-@dlt.table(
-    name="bronze_orders",
-    comment="Raw order line items from FakeStore API carts endpoint"
-)
+@dlt.table(name="bronze_orders", comment="Raw flattened FakeStore cart line items")
 def bronze_orders():
-    return (
-        spark.readStream
-            .format("cloudFiles")
-            .option("cloudFiles.format", "json")
-            .option("cloudFiles.inferColumnTypes", "true")
-            .load(INPUT_PATH_ORDERS)
-            .withColumn("_load_timestamp", current_timestamp())
-    )
+    return _read_bronze(INPUT_PATH_ORDERS)
 
 
-@dlt.table(
-    name="bronze_users",
-    comment="Raw user/customer data from FakeStore API"
-)
+@dlt.table(name="bronze_users", comment="Raw FakeStore sample customer dimension records")
 def bronze_users():
-    return (
-        spark.readStream
-            .format("cloudFiles")
-            .option("cloudFiles.format", "json")
-            .option("cloudFiles.inferColumnTypes", "true")
-            .load(INPUT_PATH_USERS)
-            .withColumn("_load_timestamp", current_timestamp())
-    )
+    return _read_bronze(INPUT_PATH_USERS)
 
-
-@dlt.table(
-    name="bronze_weather",
-    comment="Raw weather data from OpenWeatherMap API"
-)
-def bronze_weather():
-    return (
-        spark.readStream
-            .format("cloudFiles")
-            .option("cloudFiles.format", "json")
-            .option("cloudFiles.inferColumnTypes", "true")
-            .load(INPUT_PATH_WEATHER)
-            .withColumn("_load_timestamp", current_timestamp())
-    )
-
-
-# =============================================================================
-# 🥈 SILVER LAYER — Cleaned, validated, typed data with DLT Expectations
-# =============================================================================
 
 @dlt.expect_or_drop("valid_product_id", "product_id IS NOT NULL AND product_id > 0")
-@dlt.expect_or_drop("valid_price", "price > 0")
+@dlt.expect_or_drop("valid_price", "price IS NOT NULL AND price > 0")
 @dlt.expect_or_drop("title_not_empty", "title IS NOT NULL AND LENGTH(title) > 0")
-@dlt.expect_or_warn("valid_rating", "rating BETWEEN 0 AND 5")
-@dlt.expect_or_warn("reasonable_price", "price < 10000")
-@dlt.table(
-    name="silver_products",
-    comment="Cleaned and validated product data — quality-enforced by DLT Expectations"
-)
+@dlt.expect("valid_rating", "rating IS NULL OR rating BETWEEN 0 AND 5")
+@dlt.table(name="silver_products", comment="Validated and deduplicated product catalogue")
 def silver_products():
     return (
         dlt.read_stream("bronze_products")
-            .select(
-                col("id").cast(IntegerType()).alias("product_id"),
-                col("title").cast(StringType()),
-                col("price").cast(DoubleType()),
-                col("category").cast(StringType()),
-                col("description").cast(StringType()),
-                col("rating.rate").cast(DoubleType()).alias("rating"),
-                col("rating.count").cast(IntegerType()).alias("review_count"),
-                col("_ingestion_timestamp").cast("timestamp").alias("ingested_at"),
-                col("_source").alias("source_system"),
-                col("_run_date").alias("run_date"),
-                current_timestamp().alias("processed_at")
-            )
-            .dropDuplicates(["product_id"])
+        .select(
+            col("id").cast(IntegerType()).alias("product_id"),
+            col("title").cast(StringType()),
+            col("price").cast(DoubleType()),
+            col("category").cast(StringType()),
+            col("description").cast(StringType()),
+            col("rating.rate").cast(DoubleType()).alias("rating"),
+            col("rating.count").cast(IntegerType()).alias("review_count"),
+            col("_ingestion_timestamp").cast("timestamp").alias("ingested_at"),
+            col("_source").alias("source_system"),
+            current_timestamp().alias("processed_at"),
+        )
+        .dropDuplicates(["product_id"])
     )
 
 
 @dlt.expect_or_drop("valid_cart_id", "cart_id IS NOT NULL")
 @dlt.expect_or_drop("valid_user_id", "user_id IS NOT NULL AND user_id > 0")
-@dlt.expect_or_drop("positive_quantity", "quantity > 0")
-@dlt.table(
-    name="silver_orders",
-    comment="Cleaned order line items with validated business rules"
-)
+@dlt.expect_or_drop("valid_product_id", "product_id IS NOT NULL AND product_id > 0")
+@dlt.expect_or_drop("positive_quantity", "quantity IS NOT NULL AND quantity > 0")
+@dlt.table(name="silver_orders", comment="Validated FakeStore cart line items")
 def silver_orders():
     return (
         dlt.read_stream("bronze_orders")
-            .select(
-                col("cart_id").cast(IntegerType()),
-                col("user_id").cast(IntegerType()),
-                to_timestamp(col("order_date")).alias("order_date"),
-                col("product_id").cast(IntegerType()),
-                col("quantity").cast(IntegerType()),
-                col("_run_date").alias("run_date"),
-                current_timestamp().alias("processed_at")
-            )
+        .select(
+            col("cart_id").cast(IntegerType()),
+            col("user_id").cast(IntegerType()),
+            to_timestamp(col("order_date")).alias("order_date"),
+            col("product_id").cast(IntegerType()),
+            col("quantity").cast(IntegerType()),
+            current_timestamp().alias("processed_at"),
+        )
     )
 
 
-@dlt.expect_or_drop("valid_user_id_dim", "user_id IS NOT NULL")
-@dlt.expect_or_drop("email_not_null", "email IS NOT NULL")
-@dlt.table(
-    name="silver_users",
-    comment="Cleaned customer dimension table"
-)
+@dlt.expect_or_drop("valid_user_id", "user_id IS NOT NULL AND user_id > 0")
+@dlt.table(name="silver_users", comment="Sample user dimension with contact details omitted")
 def silver_users():
     return (
         dlt.read_stream("bronze_users")
-            .select(
-                col("user_id").cast(IntegerType()),
-                col("username"),
-                col("email"),
-                col("city"),
-                col("state"),
-                col("zipcode"),
-                col("_run_date").alias("run_date"),
-                current_timestamp().alias("processed_at")
-            )
-            .dropDuplicates(["user_id"])
+        .select(
+            col("user_id").cast(IntegerType()),
+            col("username").cast(StringType()),
+            col("city").cast(StringType()),
+            col("state").cast(StringType()),
+            col("zipcode").cast(StringType()),
+            current_timestamp().alias("processed_at"),
+        )
+        .dropDuplicates(["user_id"])
     )
 
-
-@dlt.table(
-    name="silver_weather",
-    comment="Cleaned weather feature data for ML demand forecasting"
-)
-def silver_weather():
-    return (
-        dlt.read_stream("bronze_weather")
-            .select(
-                col("city"),
-                col("country"),
-                col("temperature_c").cast(DoubleType()),
-                col("humidity_pct").cast(IntegerType()),
-                col("weather_condition"),
-                col("wind_speed_mps").cast(DoubleType()),
-                col("recorded_at").cast("timestamp"),
-                current_timestamp().alias("processed_at")
-            )
-    )
-
-
-# =============================================================================
-# 🥇 GOLD LAYER — Business-ready aggregations for dashboards and ML
-# =============================================================================
 
 @dlt.table(
     name="gold_category_summary",
-    comment="Product catalogue metrics aggregated by category — not sales revenue"
+    comment="Product catalogue metrics; listed-price sum is not revenue or inventory valuation",
 )
 def gold_category_summary():
     return (
         dlt.read("silver_products")
-            .groupBy("category")
-            .agg(
-                count("product_id").alias("total_products"),
-                spark_round(avg("price"), 2).alias("avg_price_usd"),
-                spark_round(avg("rating"), 2).alias("avg_rating"),
-                spark_sum("review_count").alias("total_reviews"),
-                spark_round(spark_sum("price"), 2).alias("total_listed_price")
-            )
-            .withColumn("price_segment",
-                when(col("avg_price_usd") > 200, "Premium")
-                .when(col("avg_price_usd") > 50, "Mid-Range")
-                .otherwise("Budget"))
-            .withColumn("updated_at", current_timestamp())
+        .groupBy("category")
+        .agg(
+            count("product_id").alias("total_products"),
+            spark_round(avg("price"), 2).alias("avg_price_usd"),
+            spark_round(avg("rating"), 2).alias("avg_rating"),
+            spark_sum("review_count").alias("total_reviews"),
+            spark_round(spark_sum("price"), 2).alias("total_listed_price"),
+        )
+        .withColumn(
+            "price_segment",
+            when(col("avg_price_usd") > 200, "Premium")
+            .when(col("avg_price_usd") > 50, "Mid-Range")
+            .otherwise("Budget"),
+        )
+        .withColumn("updated_at", current_timestamp())
     )
 
 
 @dlt.table(
     name="gold_order_product_enriched",
-    comment="Orders joined with product details — fact table for business reporting"
+    comment="Sample cart line items joined to catalogue details; not audited sales",
 )
 def gold_order_product_enriched():
-    """
-    Joins order line items with product details to create a rich fact table.
-    Demonstrates SCD-style enrichment at the Gold layer.
-    """
-    orders  = dlt.read("silver_orders")
-    products = dlt.read("silver_products")
-    users   = dlt.read("silver_users")
-
+    orders = dlt.read("silver_orders").alias("o")
+    products = dlt.read("silver_products").alias("p")
+    users = dlt.read("silver_users").alias("u")
     return (
-        orders
-            .join(products, on="product_id", how="left")
-            .join(users, on="user_id", how="left")
-            .select(
-                orders["cart_id"],
-                orders["user_id"],
-                users["city"].alias("customer_city"),
-                orders["order_date"],
-                orders["product_id"],
-                products["title"].alias("product_name"),
-                products["category"],
-                products["price"].alias("unit_price"),
-                orders["quantity"],
-                spark_round(products["price"] * orders["quantity"], 2).alias("line_total"),
-                products["rating"],
-                current_timestamp().alias("updated_at")
-            )
+        orders.join(products, col("o.product_id") == col("p.product_id"), "left")
+        .join(users, col("o.user_id") == col("u.user_id"), "left")
+        .select(
+            col("o.cart_id"),
+            col("o.user_id"),
+            col("u.city").alias("customer_city"),
+            col("o.order_date"),
+            col("o.product_id"),
+            col("p.title").alias("product_name"),
+            col("p.category"),
+            col("p.price").alias("unit_price"),
+            col("o.quantity"),
+            spark_round(col("p.price") * col("o.quantity"), 2).alias("sample_cart_line_value"),
+            current_timestamp().alias("updated_at"),
+        )
     )
 
 
 @dlt.table(
     name="gold_demand_features",
-    comment="Product review-interest proxy features; not measured sales demand"
+    comment="Category-level review-interest proxy features, not measured sales demand",
 )
 def gold_demand_features():
-    """
-    Combines product, order, and weather features for the ML model.
-    As a Data Engineer, this feature table is your primary ML contribution.
-    """
-    products = dlt.read("silver_products")
-
     features = (
-        products
-            .groupBy("category")
-            .agg(
-                count("product_id").alias("product_count"),
-                spark_round(avg("price"), 2).alias("avg_price"),
-                spark_round(avg("rating"), 2).alias("avg_rating"),
-                spark_sum("review_count").alias("review_count_proxy")
-            )
-            .withColumn("season_month", month(current_timestamp()))
-            .withColumn("season_encoded",
-                when(col("season_month").isin(12, 1, 2), lit(0))   # Winter
-                .when(col("season_month").isin(3, 4, 5), lit(1))   # Spring
-                .when(col("season_month").isin(6, 7, 8), lit(2))   # Summer
-                .otherwise(lit(3)))                                 # Fall
-            .withColumn("updated_at", current_timestamp())
+        dlt.read("silver_products")
+        .groupBy("category")
+        .agg(
+            count("product_id").alias("product_count"),
+            spark_round(avg("price"), 2).alias("avg_price"),
+            spark_round(avg("rating"), 2).alias("avg_rating"),
+            spark_sum("review_count").alias("review_count_proxy"),
+        )
+        .withColumn("season_month", month(current_timestamp()))
+        .withColumn(
+            "season_encoded",
+            when(col("season_month").isin(12, 1, 2), lit(0))
+            .when(col("season_month").isin(3, 4, 5), lit(1))
+            .when(col("season_month").isin(6, 7, 8), lit(2))
+            .otherwise(lit(3)),
+        )
     )
-    return features
+    max_reviews = features.select(spark_sum(lit(0)).alias("unused")).first()
+    # Normalize review counts within the resulting category table.
+    from pyspark.sql.window import Window
+    window = Window.partitionBy()
+    return (
+        features
+        .withColumn(
+            "review_interest_score",
+            when(
+                spark_sum(col("review_count_proxy")).over(window) > 0,
+                spark_round(
+                    col("review_count_proxy")
+                    / spark_sum(col("review_count_proxy")).over(window),
+                    4,
+                ),
+            ).otherwise(lit(0.0)),
+        )
+        .withColumn("updated_at", current_timestamp())
+    )
