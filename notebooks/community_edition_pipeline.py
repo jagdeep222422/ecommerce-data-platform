@@ -171,11 +171,12 @@ gold_category = (
     )
     .withColumn(
         "review_interest_score",
-        F.when(F.max("total_reviews").over(window_all) > 0,
+        F.when(F.sum("total_reviews").over(window_all) > 0,
         F.round(
-            F.col("total_reviews") / F.max("total_reviews").over(window_all), 4
+            F.col("total_reviews") / F.sum("total_reviews").over(window_all), 4
         )).otherwise(F.lit(0.0))
     )
+    .withColumn("updated_at", F.current_timestamp())
     .withColumn(
         "price_segment",
         F.when(F.col("avg_price_usd") > 200, "Premium")
@@ -238,6 +239,13 @@ gold_demand_features = (
         ).otherwise(F.lit(0.0)),
     )
     .withColumn("season_month", F.month(F.current_timestamp()))
+    .withColumn(
+        "season_encoded",
+        F.when(F.col("season_month").isin(12, 1, 2), 0)
+        .when(F.col("season_month").isin(3, 4, 5), 1)
+        .when(F.col("season_month").isin(6, 7, 8), 2)
+        .otherwise(3),
+    )
     .withColumn("updated_at", F.current_timestamp())
 )
 gold_demand_features.write.format("delta").mode("overwrite").save(GOLD_DEMAND_FEATURES)
