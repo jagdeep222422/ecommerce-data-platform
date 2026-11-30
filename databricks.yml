@@ -27,6 +27,7 @@ resources:
       catalog: ${var.pipeline_catalog}
       schema: ${var.pipeline_schema}
       serverless: true
+      edition: "ADVANCED"
       libraries:
         - file:
             path: ./dlt/pipeline.py
@@ -38,4 +39,5 @@ resources:
 targets:
   dev:
     default: true
+    mode: development
     mode: development
