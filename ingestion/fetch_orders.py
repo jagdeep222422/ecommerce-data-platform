@@ -15,7 +15,8 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 logger = logging.getLogger(__name__)
 
 BASE_URL = "https://fakestoreapi.com"
-OUTPUT_DIR = "./data/bronze/orders"
+OUTPUT_DIR = os.getenv("BRONZE_ORDERS_PATH", "./data/bronze/orders")
+USERS_OUTPUT_DIR = os.getenv("BRONZE_USERS_PATH", "./data/bronze/users")
 
 
 def fetch_with_retry(url: str, max_retries: int = 3) -> dict:
@@ -99,8 +100,8 @@ def ingest_users() -> dict:
         for u in users
     ]
 
-    os.makedirs(f"./data/bronze/users/{run_date}", exist_ok=True)
-    output_path = f"./data/bronze/users/{run_date}/users_{timestamp}.json"
+    os.makedirs(f"{USERS_OUTPUT_DIR}/{run_date}", exist_ok=True)
+    output_path = f"{USERS_OUTPUT_DIR}/{run_date}/users_{timestamp}.json"
 
     with open(output_path, "w") as f:
         json.dump(clean_users, f, indent=2)
