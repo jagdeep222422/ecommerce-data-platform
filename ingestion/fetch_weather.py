@@ -88,4 +88,7 @@ def ingest_weather_all_cities() -> dict:
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
-    print(json.dumps(ingest_weather_all_cities(), indent=2))
+    result = ingest_weather_all_cities()
+    print(json.dumps(result, indent=2))
+    if result["status"] == "failed":
+        raise SystemExit("Weather ingestion failed for every configured city.")
