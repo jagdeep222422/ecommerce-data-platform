@@ -48,11 +48,11 @@ def ingest_carts() -> dict:
     for cart in carts:
         for product in cart.get("products", []):
             order_line_items.append({
-                "cart_id": cart["id"],
-                "user_id": cart["userId"],
-                "order_date": cart["date"],
-                "product_id": product["productId"],
-                "quantity": product["quantity"],
+                "cart_id": cart.get("id"),
+                "user_id": cart.get("userId"),
+                "order_date": cart.get("date"),
+                "product_id": product.get("productId"),
+                "quantity": product.get("quantity"),
                 "_ingestion_timestamp": datetime.now().isoformat(),
                 "_source": "fakestoreapi.com/carts",
                 "_run_date": run_date,
@@ -89,11 +89,11 @@ def ingest_users() -> dict:
     clean_users = [
         {
             "user_id": u["id"],
-            "username": u["username"],
-            "email": u["email"],
-            "city": u["address"]["city"],
-            "state": u["address"].get("state", "unknown"),
-            "zipcode": u["address"]["zipcode"],
+            "username": u.get("username"),
+            "email": u.get("email"),
+            "city": u.get("address", {}).get("city"),
+            "state": u.get("address", {}).get("state", "unknown"),
+            "zipcode": u.get("address", {}).get("zipcode"),
             "_ingestion_timestamp": datetime.now().isoformat(),
             "_run_date": run_date,
         }
