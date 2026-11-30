@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 import requests
 from pyspark.sql import functions as F
 from pyspark.sql.types import DoubleType, IntegerType
+from pyspark.sql.window import Window
 
 BASE_PATH = "dbfs:/FileStore/ecommerce_platform"
 BRONZE_PRODUCTS = f"{BASE_PATH}/bronze/products"
@@ -124,6 +125,8 @@ display(silver_orders.limit(10))
 # MAGIC %md
 # MAGIC ## 3. Silver → Gold: category catalogue summary
 # COMMAND ----------
+window_all = Window.partitionBy()
+
 gold_category = (
     silver_products
     .groupBy("category")
@@ -136,13 +139,9 @@ gold_category = (
     )
     .withColumn(
         "review_interest_score",
-        F.when(F.max("total_reviews").over(
-            __import__("pyspark").sql.Window.partitionBy()
-        ) > 0,
+        F.when(F.max("total_reviews").over(window_all) > 0,
         F.round(
-            F.col("total_reviews") / F.max("total_reviews").over(
-                __import__("pyspark").sql.Window.partitionBy()
-            ), 4
+            F.col("total_reviews") / F.max("total_reviews").over(window_all), 4
         )).otherwise(F.lit(0.0))
     )
 )
