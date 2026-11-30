@@ -88,7 +88,7 @@ Open `notebooks/community_edition_pipeline.py` as a Databricks notebook and run 
 
 `dlt/pipeline.py`, `notebooks/`, `databricks.yml` and `sql/dashboards.sql` are Databricks examples. The bundle defines a Unity Catalog DLT pipeline using serverless compute. Serverless pipelines require Unity Catalog, the Advanced pipeline edition and a serverless-enabled workspace/region. If your workspace does not meet those requirements, change the pipeline compute settings and configure a supported classic cluster before deployment. The bundle does not create an ADLS mount or upload local data. Configure the three Bronze paths in `databricks.yml` to point to folders accessible to your workspace, and make sure those folders contain the product, order-line and user JSON files before starting the pipeline. The Community Edition notebook is a separate, self-contained sample workflow.
 
-The CI workflow currently runs Python compilation and unit tests. It does not deploy to Databricks.
+The CI workflow currently runs Python compilation, Databricks bundle YAML parsing and unit tests. It does not deploy to Databricks.
 
 ## Databricks deployment
 
