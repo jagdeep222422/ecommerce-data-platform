@@ -20,8 +20,10 @@ from pyspark.sql.window import Window
 BASE_PATH = "dbfs:/FileStore/ecommerce_platform"
 BRONZE_PRODUCTS = f"{BASE_PATH}/bronze/products"
 BRONZE_ORDERS = f"{BASE_PATH}/bronze/orders"
+BRONZE_USERS = f"{BASE_PATH}/bronze/users"
 SILVER_PRODUCTS = f"{BASE_PATH}/silver/products"
 SILVER_ORDERS = f"{BASE_PATH}/silver/orders"
+SILVER_USERS = f"{BASE_PATH}/silver/users"
 GOLD_CATEGORY = f"{BASE_PATH}/gold/category_summary"
 GOLD_ORDER_LINES = f"{BASE_PATH}/gold/order_product_enriched"
 
@@ -60,14 +62,18 @@ for cart in carts:
 
 dbutils.fs.mkdirs(BRONZE_PRODUCTS)
 dbutils.fs.mkdirs(BRONZE_ORDERS)
+dbutils.fs.mkdirs(BRONZE_USERS)
 stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
 products_file = f"{BRONZE_PRODUCTS}/products_{stamp}.json"
 orders_file = f"{BRONZE_ORDERS}/orders_{stamp}.json"
+users_file = f"{BRONZE_USERS}/users_{stamp}.json"
 dbutils.fs.put(products_file, json.dumps(products), overwrite=False)
 dbutils.fs.put(orders_file, json.dumps(order_lines), overwrite=False)
+dbutils.fs.put(users_file, json.dumps(users), overwrite=False)
 
 print(f"Fetched {len(products)} sample products and {len(carts)} sample carts.")
 print(f"Flattened cart line items: {len(order_lines)}")
+print(f"Fetched {len(users)} sample user dimension records.")
 
 # COMMAND ----------
 # MAGIC %md
@@ -94,6 +100,20 @@ silver_products = (
 )
 
 raw_orders = spark.read.option("multiLine", "true").json(orders_file)
+raw_users = spark.read.option("multiLine", "true").json(users_file)
+silver_users = (
+    raw_users
+    .select(
+        F.col("user_id").cast(IntegerType()),
+        F.col("username"),
+        F.col("city"),
+        F.col("state"),
+        F.col("zipcode"),
+    )
+    .filter(F.col("user_id").isNotNull())
+    .dropDuplicates(["user_id"])
+)
+
 silver_orders = (
     raw_orders
     .select(
@@ -114,12 +134,15 @@ if silver_products.limit(1).count() == 0:
 
 silver_products.write.format("delta").mode("overwrite").save(SILVER_PRODUCTS)
 silver_orders.write.format("delta").mode("overwrite").save(SILVER_ORDERS)
+silver_users.write.format("delta").mode("overwrite").save(SILVER_USERS)
 
 spark.sql(f"CREATE TABLE IF NOT EXISTS silver_products USING DELTA LOCATION '{SILVER_PRODUCTS}'")
 spark.sql(f"CREATE TABLE IF NOT EXISTS silver_orders USING DELTA LOCATION '{SILVER_ORDERS}'")
+spark.sql(f"CREATE TABLE IF NOT EXISTS silver_users USING DELTA LOCATION '{SILVER_USERS}'")
 
 display(silver_products.limit(10))
 display(silver_orders.limit(10))
+display(silver_users.limit(10))
 
 # COMMAND ----------
 # MAGIC %md
