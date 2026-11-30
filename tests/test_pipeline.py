@@ -292,3 +292,98 @@ class TestFeatureEngineering:
 
         features = build_features_pandas(sample)
         assert features["season_encoded"].between(0, 3).all()
+
+
+class TestPipelineReliabilityFixes:
+    def test_missing_required_quality_column_fails(self):
+        import pandas as pd
+        from quality.dq_checks import run_basic_checks
+
+        result = run_basic_checks(pd.DataFrame({"product_id": [1], "price": [10]}))
+        missing = [item for item in result["check_details"] if item["check"] == "column_exists_title"]
+        assert missing and not missing[0]["passed"]
+        assert result["status"] != "PASS"
+
+    def test_feature_engineering_uses_one_row_per_product(self):
+        import pandas as pd
+        from ml.feature_engineering import build_features_pandas
+
+        products = pd.DataFrame({
+            "product_id": [1, 2, 3],
+            "price": [10.0, 20.0, 30.0],
+            "category": ["books", "books", "games"],
+            "rating": [4.0, 3.5, 5.0],
+            "review_count": [5, 10, 0],
+        })
+        features = build_features_pandas(products)
+        assert len(features) == 3
+        assert features["product_id"].is_unique
+        assert features["demand_score_normalized"].between(0, 1).all()
+
+    def test_empty_feature_input_is_rejected(self):
+        import pandas as pd
+        from ml.feature_engineering import build_features_pandas
+
+        empty = pd.DataFrame(columns=[
+            "product_id", "price", "category", "rating", "review_count"
+        ])
+        with pytest.raises(ValueError, match="empty"):
+            build_features_pandas(empty)
+
+    def test_weather_is_skipped_without_api_key(self, monkeypatch):
+        import ingestion.fetch_weather as weather
+
+        monkeypatch.setattr(weather, "API_KEY", None)
+        result = weather.ingest_weather_all_cities()
+        assert result["status"] == "skipped"
+        assert result["cities_ingested"] == 0
+
+    def test_ml_loader_does_not_generate_synthetic_data(self, tmp_path):
+        from ml.demand_forecast import load_features
+
+        missing_file = tmp_path / "missing.csv"
+        with pytest.raises(FileNotFoundError):
+            load_features(str(missing_file))
+
+
+    def test_review_count_is_extracted_from_nested_rating(self, tmp_path):
+        import json
+        from quality.dq_checks import load_latest_products
+        from ml.feature_engineering import load_products
+
+        dated_dir = tmp_path / "2026-11-30"
+        dated_dir.mkdir()
+        payload = [{
+            "id": 7,
+            "title": "Sample product",
+            "price": 25.0,
+            "category": "books",
+            "rating": {"rate": 4.2, "count": 19},
+        }]
+        (dated_dir / "products.json").write_text(json.dumps(payload), encoding="utf-8")
+
+        quality_frame = load_latest_products(str(tmp_path))
+        feature_frame = load_products(str(tmp_path))
+
+        assert quality_frame.loc[0, "rating"] == 4.2
+        assert quality_frame.loc[0, "review_count"] == 19
+        assert feature_frame.loc[0, "review_count"] == 19
+
+    def test_non_numeric_rating_is_reported(self):
+        import pandas as pd
+        from quality.dq_checks import run_basic_checks
+
+        frame = pd.DataFrame({
+            "product_id": [1],
+            "title": ["Sample"],
+            "price": [10.0],
+            "category": ["books"],
+            "rating": ["not-a-number"],
+            "review_count": [2],
+        })
+        result = run_basic_checks(frame)
+        rating_check = next(
+            item for item in result["check_details"]
+            if item["check"] == "rating_between_0_and_5"
+        )
+        assert not rating_check["passed"]

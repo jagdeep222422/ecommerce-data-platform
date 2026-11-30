@@ -1,6 +1,6 @@
 -- ============================================================
 -- Databricks SQL Dashboard Queries
--- E-Commerce Analytics & Demand Forecasting Platform
+-- E-Commerce Sample Data Analytics
 -- ============================================================
 -- Run these queries in Databricks SQL Editor
 -- Connect to SQL Warehouse, then create dashboard visualizations
@@ -9,7 +9,7 @@
 
 -- ────────────────────────────────────────────────────────────
 -- DASHBOARD 1: Category Performance Overview
--- Chart type: Bar chart (category vs estimated_revenue)
+-- Chart type: Bar chart (category vs total listed price)
 -- ────────────────────────────────────────────────────────────
 SELECT
     category,
@@ -17,11 +17,11 @@ SELECT
     avg_price_usd,
     avg_rating,
     total_reviews,
-    total_inventory_value,
+    total_listed_price,
     price_segment,
-    RANK() OVER (ORDER BY total_inventory_value DESC) AS revenue_rank
+    RANK() OVER (ORDER BY total_listed_price DESC) AS listed_price_rank
 FROM gold_category_summary
-ORDER BY total_inventory_value DESC;
+ORDER BY total_listed_price DESC;
 
 
 -- ────────────────────────────────────────────────────────────
@@ -67,7 +67,7 @@ ORDER BY avg_price DESC;
 
 
 -- ────────────────────────────────────────────────────────────
--- DASHBOARD 4: Order Activity by User (Top Customers)
+-- DASHBOARD 4: Sample Cart Activity by User
 -- Chart type: Bar chart
 -- ────────────────────────────────────────────────────────────
 SELECT
@@ -76,17 +76,17 @@ SELECT
     COUNT(DISTINCT o.cart_id)                 AS total_orders,
     COUNT(o.product_id)                       AS total_items_ordered,
     SUM(o.quantity)                           AS total_quantity,
-    ROUND(SUM(p.price * o.quantity), 2)       AS total_spend_usd
+    ROUND(SUM(p.price * o.quantity), 2)       AS sample_cart_line_value
 FROM silver_orders o
 LEFT JOIN silver_users   u ON o.user_id    = u.user_id
 LEFT JOIN silver_products p ON o.product_id = p.product_id
 GROUP BY o.user_id, u.city
-ORDER BY total_spend_usd DESC
+ORDER BY sample_cart_line_value DESC
 LIMIT 20;
 
 
 -- ────────────────────────────────────────────────────────────
--- DASHBOARD 5: Category Demand Score (ML feature preview)
+-- DASHBOARD 5: Category Review Count Interest Proxy (not sales demand)
 -- Chart type: Horizontal bar chart
 -- ────────────────────────────────────────────────────────────
 SELECT
@@ -94,40 +94,23 @@ SELECT
     product_count,
     avg_price,
     avg_rating,
-    demand_proxy                                                          AS total_reviews,
-    ROUND(demand_proxy / MAX(demand_proxy) OVER (), 4)                    AS demand_score,
+    review_count_proxy                                                          AS total_reviews,
+    review_interest_score,
     CASE
-        WHEN demand_proxy / MAX(demand_proxy) OVER () >= 0.7 THEN '🔥 High Demand'
-        WHEN demand_proxy / MAX(demand_proxy) OVER () >= 0.4 THEN '📈 Medium Demand'
-        ELSE '📉 Low Demand'
+        WHEN review_interest_score >= 0.7 THEN 'High review interest'
+        WHEN review_interest_score >= 0.4 THEN 'Medium review interest'
+        ELSE 'Low review interest'
     END                                                                   AS demand_tier
 FROM gold_demand_features
-ORDER BY demand_score DESC;
+ORDER BY review_interest_score DESC;
 
 
 -- ────────────────────────────────────────────────────────────
--- DASHBOARD 6: Data Quality Monitoring (Pipeline Health)
--- Chart type: Line chart (success_percent over time)
--- ────────────────────────────────────────────────────────────
--- Note: dq_monitoring_log is written by quality/dq_checks.py
-SELECT
-    run_date,
-    table_name,
-    total_checks,
-    passed_checks,
-    failed_checks,
-    success_percent,
-    CASE
-        WHEN success_percent >= 95 THEN '🟢 Healthy'
-        WHEN success_percent >= 80 THEN '🟡 Warning'
-        ELSE '🔴 Critical'
-    END AS pipeline_health
-FROM dq_monitoring_log
-ORDER BY run_date DESC;
+-- Local quality results are stored in data/dq_log.json. A Delta monitoring table
+-- is not created by the local pipeline, so no SQL monitoring query is provided.
 
 
--- ────────────────────────────────────────────────────────────
--- DASHBOARD 7: Products Never Ordered (Inventory Alert)
+-- DASHBOARD 7: Products Not Present in Sample Carts
 -- Chart type: Table (business insight)
 -- ────────────────────────────────────────────────────────────
 SELECT
@@ -136,7 +119,7 @@ SELECT
     p.category,
     p.price    AS price_usd,
     p.rating,
-    'Never Ordered' AS order_status
+    'Not present in sample carts' AS cart_status
 FROM silver_products p
 LEFT JOIN silver_orders o ON p.product_id = o.product_id
 WHERE o.product_id IS NULL

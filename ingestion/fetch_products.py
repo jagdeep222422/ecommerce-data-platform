@@ -15,7 +15,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 logger = logging.getLogger(__name__)
 
 BASE_URL = "https://fakestoreapi.com"
-OUTPUT_DIR = "./data/bronze/products"  # Replace with /mnt/datalake/bronze/products on Databricks
+OUTPUT_DIR = os.getenv("BRONZE_PRODUCTS_PATH", "./data/bronze/products")
 
 
 def fetch_with_retry(url: str, max_retries: int = 3, timeout: int = 10) -> dict:
@@ -97,8 +97,9 @@ def ingest_products_by_category() -> dict:
     # Save enriched category data
     run_date = datetime.now().strftime("%Y-%m-%d")
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    os.makedirs(f"{OUTPUT_DIR}/{run_date}", exist_ok=True)
-    output_path = f"{OUTPUT_DIR}/{run_date}/products_by_category_{timestamp}.json"
+    category_dir = f"{OUTPUT_DIR}_by_category"
+    os.makedirs(f"{category_dir}/{run_date}", exist_ok=True)
+    output_path = f"{category_dir}/{run_date}/products_by_category_{timestamp}.json"
 
     with open(output_path, "w") as f:
         json.dump(all_data, f, indent=2)
@@ -111,5 +112,3 @@ if __name__ == "__main__":
     result = ingest_products()
     print(json.dumps(result, indent=2))
 
-    result2 = ingest_products_by_category()
-    print(json.dumps(result2, indent=2))

@@ -1,223 +1,143 @@
-"""
-Module: dq_checks.py
-Description: Batch data quality validation using Great Expectations.
-Runs AFTER the DLT pipeline to validate Silver layer tables.
-Results are logged to a Delta monitoring table for trend tracking.
+"""Pandas-based batch checks for the local Silver products dataset.
 
-Install: pip install great-expectations
+The checks are deliberately dependency-light so they can run locally and in CI.
+On Databricks, pass a pandas DataFrame created from the Silver Delta table.
 """
-
 import json
 import logging
+import os
 from datetime import date, datetime
-from typing import Dict, Any
+from pathlib import Path
+from typing import Any, Dict
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+import pandas as pd
+
 logger = logging.getLogger(__name__)
+REQUIRED_COLUMNS = ("product_id", "title", "price", "category")
 
 
-def run_product_quality_checks(df) -> Dict[str, Any]:
-    """
-    Run Great Expectations checks on silver_products.
-    
-    Args:
-        df: pandas DataFrame of silver_products table
-    Returns:
-        dict with quality metrics and results
-    """
-    try:
-        import great_expectations as gx
-
-        context = gx.get_context()
-
-        # Build validator from pandas DataFrame
-        validator = context.sources.pandas_default.read_dataframe(
-            df,
-            asset_name="silver_products"
-        )
-
-        # ── Completeness checks ──────────────────────────────────────
-        validator.expect_column_to_exist("product_id")
-        validator.expect_column_to_exist("title")
-        validator.expect_column_to_exist("price")
-        validator.expect_column_to_exist("category")
-        validator.expect_column_to_exist("rating")
-
-        # ── Null checks ──────────────────────────────────────────────
-        validator.expect_column_values_to_not_be_null("product_id")
-        validator.expect_column_values_to_not_be_null("title")
-        validator.expect_column_values_to_not_be_null("price")
-        validator.expect_column_values_to_not_be_null("category")
-
-        # ── Uniqueness checks ────────────────────────────────────────
-        validator.expect_column_values_to_be_unique("product_id")
-
-        # ── Range / value checks ─────────────────────────────────────
-        validator.expect_column_values_to_be_between("price", min_value=0.01, max_value=10000)
-        validator.expect_column_values_to_be_between("rating", min_value=0, max_value=5)
-        validator.expect_column_values_to_be_between("review_count", min_value=0, max_value=100000)
-
-        # ── Categorical checks ───────────────────────────────────────
-        validator.expect_column_values_to_be_in_set(
-            "category",
-            ["electronics", "jewelery", "men's clothing", "women's clothing"]
-        )
-
-        # ── Type checks ──────────────────────────────────────────────
-        validator.expect_column_values_to_be_of_type("price", "float")
-        validator.expect_column_values_to_be_of_type("product_id", "int")
-
-        # ── Run all checks ───────────────────────────────────────────
-        results = validator.validate()
-
-        success_pct = results.statistics["success_percent"]
-        passed = results.statistics["successful_expectations"]
-        failed = results.statistics["unsuccessful_expectations"]
-        total  = results.statistics["evaluated_expectations"]
-
-        logger.info(f"✅ Data Quality: {success_pct:.1f}% ({passed}/{total} checks passed)")
-        if failed > 0:
-            logger.warning(f"⚠️  {failed} check(s) FAILED — review data quality report")
-
-        return {
-            "table": "silver_products",
-            "run_date": str(date.today()),
-            "run_timestamp": datetime.now().isoformat(),
-            "total_checks": total,
-            "passed_checks": passed,
-            "failed_checks": failed,
-            "success_percent": round(success_pct, 2),
-            "status": "PASS" if success_pct >= 95 else "WARN" if success_pct >= 80 else "FAIL",
-        }
-
-    except ImportError:
-        logger.warning("great_expectations not installed. Running basic checks instead.")
-        return run_basic_checks(df, "silver_products")
-
-
-def run_basic_checks(df, table_name: str) -> Dict[str, Any]:
-    """
-    Fallback basic data quality checks without Great Expectations.
-    Works in any Python environment (no extra installs).
-    """
+def run_basic_checks(df: pd.DataFrame, table_name: str = "silver_products") -> Dict[str, Any]:
+    """Validate required fields, uniqueness and basic product value ranges."""
     checks = []
-    
-    # Null checks
-    for col in ["product_id", "title", "price", "category"]:
-        if col in df.columns:
-            null_count = df[col].isnull().sum()
+    for column in REQUIRED_COLUMNS:
+        exists = column in df.columns
+        checks.append({
+            "check": f"column_exists_{column}",
+            "passed": bool(exists),
+            "detail": "column present" if exists else "required column is missing",
+        })
+        if exists:
+            null_count = int(df[column].isna().sum())
             checks.append({
-                "check": f"no_nulls_{col}",
-                "passed": bool(null_count == 0),
-                "detail": f"{null_count} nulls found"
+                "check": f"no_nulls_{column}",
+                "passed": null_count == 0,
+                "detail": f"{null_count} null values",
             })
 
-    # Uniqueness
     if "product_id" in df.columns:
-        dup_count = df["product_id"].duplicated().sum()
+        duplicate_count = int(df["product_id"].duplicated().sum())
         checks.append({
             "check": "unique_product_id",
-            "passed": bool(dup_count == 0),
-            "detail": f"{dup_count} duplicates found"
+            "passed": duplicate_count == 0,
+            "detail": f"{duplicate_count} duplicate product IDs",
         })
 
-    # Range checks
     if "price" in df.columns:
-        invalid_price = (df["price"] <= 0).sum()
+        prices = pd.to_numeric(df["price"], errors="coerce")
+        invalid_count = int((prices.isna() | (prices <= 0)).sum())
         checks.append({
-            "check": "positive_price",
-            "passed": bool(invalid_price == 0),
-            "detail": f"{invalid_price} rows with price <= 0"
+            "check": "positive_numeric_price",
+            "passed": invalid_count == 0,
+            "detail": f"{invalid_count} missing, non-numeric or non-positive prices",
+        })
+
+    if "title" in df.columns:
+        empty_count = int(df["title"].astype("string").str.strip().eq("").fillna(False).sum())
+        checks.append({
+            "check": "non_empty_title",
+            "passed": empty_count == 0,
+            "detail": f"{empty_count} empty titles",
         })
 
     if "rating" in df.columns:
-        invalid_rating = ((df["rating"] < 0) | (df["rating"] > 5)).sum()
+        ratings = pd.to_numeric(df["rating"], errors="coerce")
+        invalid_count = int((df["rating"].notna() & ratings.isna()).sum() + (ratings.notna() & ~ratings.between(0, 5)).sum())
         checks.append({
-            "check": "valid_rating_range",
-            "passed": bool(invalid_rating == 0),
-            "detail": f"{invalid_rating} rows with rating out of 0-5 range"
+            "check": "rating_between_0_and_5",
+            "passed": invalid_count == 0,
+            "detail": f"{invalid_count} ratings outside the 0-5 range",
         })
 
-    passed = sum(1 for c in checks if c["passed"])
-    total  = len(checks)
-    success_pct = (passed / total * 100) if total > 0 else 0
+    if "review_count" in df.columns:
+        reviews = pd.to_numeric(df["review_count"], errors="coerce")
+        invalid_count = int((df["review_count"].notna() & reviews.isna()).sum() + (reviews.notna() & (reviews < 0)).sum())
+        checks.append({
+            "check": "non_negative_review_count",
+            "passed": invalid_count == 0,
+            "detail": f"{invalid_count} negative review counts",
+        })
 
-    for check in checks:
-        icon = "✅" if check["passed"] else "❌"
-        logger.info(f"  {icon} {check['check']}: {check['detail']}")
-
-    logger.info(f"\n📊 Quality Score: {success_pct:.1f}% ({passed}/{total} passed)")
-
-    return {
+    passed = sum(check["passed"] for check in checks)
+    total = len(checks)
+    score = round((passed / total) * 100, 2) if total else 0.0
+    status = "PASS" if total and passed == total else "WARN" if score >= 80 else "FAIL"
+    result = {
         "table": table_name,
         "run_date": str(date.today()),
-        "run_timestamp": datetime.now().isoformat(),
+        "run_timestamp": datetime.now().astimezone().isoformat(),
         "total_checks": total,
         "passed_checks": passed,
         "failed_checks": total - passed,
-        "success_percent": round(success_pct, 2),
-        "status": "PASS" if success_pct >= 95 else "WARN" if success_pct >= 80 else "FAIL",
+        "success_percent": score,
+        "status": status,
         "check_details": checks,
     }
+    for check in checks:
+        logger.info("%s %s: %s", "PASS" if check["passed"] else "FAIL",
+                    check["check"], check["detail"])
+    return result
 
 
-def save_dq_results(results: Dict[str, Any], output_path: str = "./data/dq_log.json"):
-    """
-    Save DQ results to a JSON log file.
-    On Databricks, this would write to a Delta table for trend analysis.
-    """
-    import os
-    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+def run_product_quality_checks(df: pd.DataFrame) -> Dict[str, Any]:
+    """Public entry point retained for callers using the former function name."""
+    return run_basic_checks(df, "silver_products")
 
-    # Append to existing log
+
+def save_dq_results(results: Dict[str, Any], output_path: str = "data/dq_log.json") -> str:
+    """Append one quality result to a local JSON history file."""
+    path = Path(output_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        with open(output_path, "r") as f:
-            log = json.load(f)
+        history = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(history, list):
+            history = []
     except (FileNotFoundError, json.JSONDecodeError):
-        log = []
+        history = []
+    history.append(results)
+    path.write_text(json.dumps(history, indent=2), encoding="utf-8")
+    return str(path)
 
-    log.append(results)
 
-    with open(output_path, "w") as f:
-        json.dump(log, f, indent=2)
-
-    logger.info(f"📝 DQ results saved to: {output_path}")
+def load_latest_products(path: str = None) -> pd.DataFrame:
+    """Load the newest product JSON file and flatten FakeStore's nested rating."""
+    path = path or os.getenv("BRONZE_PRODUCTS_PATH", "data/bronze/products")
+    files = sorted(Path(path).glob("*/*.json"), key=lambda item: item.stat().st_mtime)
+    if not files:
+        raise FileNotFoundError(f"No product JSON files found under {path}. Run ingestion first.")
+    raw = json.loads(files[-1].read_text(encoding="utf-8"))
+    df = pd.DataFrame(raw)
+    if "rating" in df.columns:
+        rating = df["rating"].apply(lambda value: value if isinstance(value, dict) else {})
+        df["rating"] = rating.apply(lambda value: value.get("rate"))
+        df["review_count"] = rating.apply(lambda value: value.get("count"))
+    return df.rename(columns={"id": "product_id"})
 
 
 if __name__ == "__main__":
-    import pandas as pd
-
-    # ── Load sample data (replace with spark.table() on Databricks) ─────────
-    try:
-        from ingestion.fetch_products import ingest_products
-        import glob
-
-        ingest_products()
-        files = glob.glob("./data/bronze/products/**/*.json", recursive=True)
-        if files:
-            with open(files[0]) as f:
-                raw = json.load(f)
-            df = pd.DataFrame(raw)
-            # Normalize nested 'rating' field
-            df["rating"] = df["rating"].apply(lambda x: x["rate"] if isinstance(x, dict) else x)
-            df["review_count"] = df.get("rating", {})
-            df.rename(columns={"id": "product_id"}, inplace=True)
-        else:
-            raise FileNotFoundError("No data found")
-    except Exception:
-        # Demo with sample data
-        df = pd.DataFrame({
-            "product_id": [1, 2, 3, 4, 5],
-            "title": ["Product A", "Product B", "Product C", "Product D", None],
-            "price": [29.99, 0.0, 149.99, 9.99, 49.99],
-            "category": ["electronics", "jewelery", "men's clothing", "unknown", "women's clothing"],
-            "rating": [4.5, 3.2, 5.1, 2.0, 4.8],
-            "review_count": [120, 45, 200, 10, 88],
-        })
-        logger.info("Using sample demo data")
-
-    # Run checks
-    results = run_basic_checks(df, "silver_products")
-    save_dq_results(results)
-    print("\n" + "="*50)
-    print(json.dumps(results, indent=2))
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+    products = load_latest_products()
+    result = run_product_quality_checks(products)
+    save_dq_results(result)
+    print(json.dumps(result, indent=2))
+    if result["status"] != "PASS":
+        raise SystemExit("Product data quality checks did not all pass.")
