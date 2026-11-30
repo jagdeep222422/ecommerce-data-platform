@@ -5,6 +5,7 @@ sales. The target in this demo is therefore a normalized review-count proxy,
 not a measured future-sales forecast.
 """
 import logging
+import os
 from datetime import datetime
 from pathlib import Path
 
@@ -79,7 +80,7 @@ def build_features_pandas(
         features["avg_humidity_pct"] = 0.0
         features["weather_data_available"] = False
 
-    features["feature_created_at" = datetime.now().astimezone().isoformat()
+    features["feature_created_at"] = datetime.now().astimezone().isoformat()
     features["feature_version"] = "v1.1"
     numeric_columns = [
         "avg_price", "max_price", "min_price", "avg_rating",
@@ -115,8 +116,9 @@ def save_features(
     return str(path)
 
 
-def load_products(path: str = "data/bronze/products") -> pd.DataFrame:
+def load_products(path: str = None) -> pd.DataFrame:
     """Load the latest ingested product file and normalize its nested rating."""
+    path = path or os.getenv("BRONZE_PRODUCTS_PATH", "data/bronze/products")
     files = sorted(Path(path).glob("*/*.json"), key=lambda item: item.stat().st_mtime)
     if not files:
         raise FileNotFoundError(f"No product JSON files found under {path}. Run ingestion first.")
@@ -130,8 +132,9 @@ def load_products(path: str = "data/bronze/products") -> pd.DataFrame:
     return products.rename(columns={"id": "product_id"})
 
 
-def load_weather(path: str = "data/bronze/weather") -> pd.DataFrame:
+def load_weather(path: str = None) -> pd.DataFrame:
     """Load the latest weather file if one exists; weather remains optional."""
+    path = path or os.getenv("WEATHER_OUTPUT_DIR", "data/bronze/weather")
     files = sorted(Path(path).glob("*/*.json"), key=lambda item: item.stat().st_mtime)
     if not files:
         return pd.DataFrame()
