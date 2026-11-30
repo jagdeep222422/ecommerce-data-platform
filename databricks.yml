@@ -40,4 +40,3 @@ targets:
   dev:
     default: true
     mode: development
-    mode: development
