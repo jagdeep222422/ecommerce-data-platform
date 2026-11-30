@@ -67,7 +67,7 @@ ORDER BY avg_price DESC;
 
 
 -- ────────────────────────────────────────────────────────────
--- DASHBOARD 4: Order Activity by User (Top Customers)
+-- DASHBOARD 4: Sample Cart Activity by User
 -- Chart type: Bar chart
 -- ────────────────────────────────────────────────────────────
 SELECT
@@ -95,10 +95,10 @@ SELECT
     avg_price,
     avg_rating,
     review_count_proxy                                                          AS total_reviews,
-    ROUND(review_count_proxy / NULLIF(MAX(review_count_proxy) OVER (), 0), 4)                    AS review_interest_score,
+    review_interest_score,
     CASE
-        WHEN review_count_proxy / NULLIF(MAX(review_count_proxy) OVER (), 0) >= 0.7 THEN '🔥 High Demand'
-        WHEN review_count_proxy / NULLIF(MAX(review_count_proxy) OVER (), 0) >= 0.4 THEN '📈 Medium Demand'
+        WHEN review_interest_score >= 0.7 THEN 'High review interest'
+        WHEN review_interest_score >= 0.4 THEN 'Medium review interest'
         ELSE 'Low review interest'
     END                                                                   AS demand_tier
 FROM gold_demand_features
@@ -110,7 +110,7 @@ ORDER BY review_interest_score DESC;
 -- is not created by the local pipeline, so no SQL monitoring query is provided.
 
 
--- DASHBOARD 7: Products Never Ordered (Inventory Alert)
+-- DASHBOARD 7: Products Not Present in Sample Carts
 -- Chart type: Table (business insight)
 -- ────────────────────────────────────────────────────────────
 SELECT
@@ -119,7 +119,7 @@ SELECT
     p.category,
     p.price    AS price_usd,
     p.rating,
-    'Never Ordered' AS order_status
+    'Not present in sample carts' AS cart_status
 FROM silver_products p
 LEFT JOIN silver_orders o ON p.product_id = o.product_id
 WHERE o.product_id IS NULL
