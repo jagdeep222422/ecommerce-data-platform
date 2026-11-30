@@ -11,8 +11,11 @@ variables:
   bronze_users_path:
     description: "Mounted or Unity Catalog Volume path containing customer dimension JSON files"
     default: "/mnt/datalake/bronze/users/"
+  pipeline_catalog:
+    description: "Unity Catalog catalog where pipeline tables are published"
+    default: "main"
   pipeline_schema:
-    description: "Target schema for the Delta Live Tables pipeline"
+    description: "Unity Catalog schema for the Delta Live Tables pipeline"
     default: "ecommerce"
 
 resources:
@@ -21,7 +24,9 @@ resources:
       name: "E-Commerce Medallion Pipeline"
       development: true
       channel: "CURRENT"
-      target: ${var.pipeline_schema}
+      catalog: ${var.pipeline_catalog}
+      schema: ${var.pipeline_schema}
+      serverless: true
       libraries:
         - file:
             path: ./dlt/pipeline.py
