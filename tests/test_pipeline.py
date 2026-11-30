@@ -344,3 +344,46 @@ class TestPipelineReliabilityFixes:
         missing_file = tmp_path / "missing.csv"
         with pytest.raises(FileNotFoundError):
             load_features(str(missing_file))
+
+
+    def test_review_count_is_extracted_from_nested_rating(self, tmp_path):
+        import json
+        from quality.dq_checks import load_latest_products
+        from ml.feature_engineering import load_products
+
+        dated_dir = tmp_path / "2026-11-30"
+        dated_dir.mkdir()
+        payload = [{
+            "id": 7,
+            "title": "Sample product",
+            "price": 25.0,
+            "category": "books",
+            "rating": {"rate": 4.2, "count": 19},
+        }]
+        (dated_dir / "products.json").write_text(json.dumps(payload), encoding="utf-8")
+
+        quality_frame = load_latest_products(str(tmp_path))
+        feature_frame = load_products(str(tmp_path))
+
+        assert quality_frame.loc[0, "rating"] == 4.2
+        assert quality_frame.loc[0, "review_count"] == 19
+        assert feature_frame.loc[0, "review_count"] == 19
+
+    def test_non_numeric_rating_is_reported(self):
+        import pandas as pd
+        from quality.dq_checks import run_basic_checks
+
+        frame = pd.DataFrame({
+            "product_id": [1],
+            "title": ["Sample"],
+            "price": [10.0],
+            "category": ["books"],
+            "rating": ["not-a-number"],
+            "review_count": [2],
+        })
+        result = run_basic_checks(frame)
+        rating_check = next(
+            item for item in result["check_details"]
+            if item["check"] == "rating_between_0_and_5"
+        )
+        assert not rating_check["passed"]
