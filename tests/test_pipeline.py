@@ -292,3 +292,55 @@ class TestFeatureEngineering:
 
         features = build_features_pandas(sample)
         assert features["season_encoded"].between(0, 3).all()
+
+
+class TestPipelineReliabilityFixes:
+    def test_missing_required_quality_column_fails(self):
+        import pandas as pd
+        from quality.dq_checks import run_basic_checks
+
+        result = run_basic_checks(pd.DataFrame({"product_id": [1], "price": [10]}))
+        missing = [item for item in result["check_details"] if item["check"] == "column_exists_title"]
+        assert missing and not missing[0]["passed"]
+        assert result["status"] != "PASS"
+
+    def test_feature_engineering_uses_one_row_per_product(self):
+        import pandas as pd
+        from ml.feature_engineering import build_features_pandas
+
+        products = pd.DataFrame({
+            "product_id": [1, 2, 3],
+            "price": [10.0, 20.0, 30.0],
+            "category": ["books", "books", "games"],
+            "rating": [4.0, 3.5, 5.0],
+            "review_count": [5, 10, 0],
+        })
+        features = build_features_pandas(products)
+        assert len(features) == 3
+        assert features["product_id"].is_unique
+        assert features["demand_score_normalized"].between(0, 1).all()
+
+    def test_empty_feature_input_is_rejected(self):
+        import pandas as pd
+        from ml.feature_engineering import build_features_pandas
+
+        empty = pd.DataFrame(columns=[
+            "product_id", "price", "category", "rating", "review_count"
+        ])
+        with pytest.raises(ValueError, match="empty"):
+            build_features_pandas(empty)
+
+    def test_weather_is_skipped_without_api_key(self, monkeypatch):
+        import ingestion.fetch_weather as weather
+
+        monkeypatch.setattr(weather, "API_KEY", None)
+        result = weather.ingest_weather_all_cities()
+        assert result["status"] == "skipped"
+        assert result["cities_ingested"] == 0
+
+    def test_ml_loader_does_not_generate_synthetic_data(self, tmp_path):
+        from ml.demand_forecast import load_features
+
+        missing_file = tmp_path / "missing.csv"
+        with pytest.raises(FileNotFoundError):
+            load_features(str(missing_file))
