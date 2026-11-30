@@ -69,7 +69,7 @@ Reports are appended to `data/dq_log.json`.
 
 The source catalogue provides product prices, ratings and review counts. It does not provide historical sales or demand observations. Therefore, `demand_score_normalized` is a normalized review-count interest proxy. It is **not** actual sales, units sold, or a future-demand label.
 
-Feature engineering produces one row per product and adds category-level statistics. Weather columns are optional enrichment; if no weather file exists, neutral placeholder values are used and should not be interpreted as observed weather.
+Feature engineering produces one row per product and adds category-level statistics. Weather columns are optional enrichment; when no weather file exists, the numeric weather features are set to zero and `weather_data_available` is set to `false` so they are not mistaken for observed conditions.
 
 The optional MLflow experiment refuses to generate synthetic training rows when a feature file is missing. It also checks that enough usable records and target variation exist before training. The sample API catalogue is generally too small to support meaningful model evaluation. Use a real historical transaction dataset with time-based train/test splits before describing this as demand forecasting.
 
@@ -82,13 +82,24 @@ mlflow ui
 
 ## Databricks examples
 
-`dlt/pipeline.py`, `notebooks/`, `databricks.yml` and `sql/dashboards.sql` are examples for a Databricks environment. They require workspace-specific storage paths, pipeline resources, catalog/schema setup and runtime compatibility checks. They are not automatically deployed by the local runner or GitHub Actions workflow.
+`dlt/pipeline.py`, `notebooks/`, `databricks.yml` and `sql/dashboards.sql` are Databricks examples. The bundle defines a DLT pipeline resource, but it does not create an ADLS mount or upload local data. Configure the three Bronze paths in `databricks.yml` to point to folders accessible to your workspace, and make sure those folders contain the product, order-line and user JSON files before starting the pipeline. The Community Edition notebook is a separate, self-contained sample workflow.
 
-The CI workflow currently runs Python compilation, formatting/import checks and unit tests. It does not claim to deploy to Databricks.
+The CI workflow currently runs Python compilation and unit tests. It does not deploy to Databricks.
+
+## Databricks deployment
+
+Install the Databricks CLI and authenticate to your own workspace first. Then update the Bronze path variables in `databricks.yml` to paths that already exist and are readable by the pipeline.
+
+```bash
+databricks bundle validate -t dev
+databricks bundle deploy -t dev
+```
+
+After deployment, open the Databricks Workflows / Delta Live Tables page and start the `E-Commerce Medallion Pipeline`. This repository does not provision Azure storage, create mounts, or configure cloud credentials. The DLT pipeline has not been run against a live workspace as part of this code change.
 
 ## Configuration
 
-Copy `.env.example` to `.env` only if you are using a local environment loader, or export variables in your shell. Never commit real credentials.
+Export variables in your shell for local runs. Never commit real credentials.
 
 Optional weather key:
 
